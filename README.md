@@ -86,6 +86,17 @@ actual debe documentarse e implementarse por separado.
    python manage.py makemigrations --check --dry-run
    ```
 
+## Exportar inventario oficial
+
+Los roles PAÑOLERO y DIRECTOR pueden descargar el Excel institucional con
+`GET /api/tipos-equipo/exportar-inventario/`. Los filtros opcionales
+`ubicacion` y `categoria` reciben IDs. Sin filtros, la descarga cubre todo el
+inventario.
+
+Los tipos `SERIE` se exportan en **Equipos** y los tipos `GRANEL` en
+**Insumos**. El filtro por ubicación considera la ubicación de cada unidad
+activa de un equipo en serie y la ubicación predeterminada de cada insumo.
+
 ## Datos demo para test alpha
 
 El proyecto incluye un seed idempotente para poblar datos mínimos de prueba en

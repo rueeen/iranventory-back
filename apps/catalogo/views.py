@@ -1,12 +1,29 @@
 from zipfile import BadZipFile
 
 from django.db.models import Count, F, Q
+from django.http import HttpResponse
+from django.utils import timezone
+from django.utils.http import content_disposition_header
+from django.utils.text import get_valid_filename
 from django_filters import rest_framework as filters
+from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 from openpyxl.utils.exceptions import InvalidFileException
-from rest_framework import parsers, response, serializers, status, views, viewsets
+from rest_framework import (
+    decorators,
+    parsers,
+    response,
+    serializers,
+    status,
+    views,
+    viewsets,
+)
 from rest_framework.filters import SearchFilter
 
-from apps.cuentas.permissions import SoloLecturaOPanolero
+from apps.cuentas.permissions import SoloLecturaOPanolero, SoloPanoleroODirector
+from apps.inventario.exportacion_oficial import (
+    XLSX_CONTENT_TYPE,
+    exportar_inventario_oficial,
+)
 
 from .importacion_estandar import importar_estandar
 from .models import Asignatura, Carrera, Categoria, TipoEquipo, Ubicacion
@@ -94,6 +111,51 @@ class TipoEquipoViewSet(viewsets.ModelViewSet):
     filterset_class = TipoEquipoFilter
     filter_backends = [filters.DjangoFilterBackend, SearchFilter]
     search_fields = ["nombre"]
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("ubicacion", type=int, description="ID de la ubicación."),
+            OpenApiParameter("categoria", type=int, description="ID de la categoría."),
+        ],
+        responses={(200, XLSX_CONTENT_TYPE): OpenApiTypes.BINARY},
+    )
+    @decorators.action(
+        detail=False,
+        methods=["get"],
+        url_path="exportar-inventario",
+        pagination_class=None,
+        permission_classes=[SoloPanoleroODirector],
+    )
+    def exportar_inventario(self, request):
+        ubicacion = None
+        ubicacion_id = request.query_params.get("ubicacion")
+        if ubicacion_id is not None:
+            try:
+                ubicacion_id = serializers.IntegerField(min_value=1).run_validation(
+                    ubicacion_id
+                )
+                ubicacion = Ubicacion.objects.filter(pk=ubicacion_id).first()
+            except serializers.ValidationError:
+                pass
+            if ubicacion is None:
+                return response.Response(
+                    {"detail": "Ubicación no encontrada."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        categoria = request.query_params.get("categoria")
+        if categoria is not None:
+            categoria = serializers.IntegerField(min_value=1).run_validation(categoria)
+
+        contenido = exportar_inventario_oficial(
+            ubicacion=ubicacion, categoria=categoria
+        )
+        nombre = ubicacion.nombre if ubicacion else "General"
+        fecha = timezone.localdate().isoformat()
+        archivo = get_valid_filename(f"Inventario_Laboratorio_{nombre}_{fecha}.xlsx")
+        descarga = HttpResponse(contenido, content_type=XLSX_CONTENT_TYPE)
+        descarga["Content-Disposition"] = content_disposition_header(True, archivo)
+        return descarga
 
 
 class ImportarEstandarCatalogoView(views.APIView):
