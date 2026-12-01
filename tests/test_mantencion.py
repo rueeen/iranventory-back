@@ -141,6 +141,25 @@ def test_registrar_actualiza_plan_unidad_e_historia(unidad, plan, panolero, esta
     assert unidad.history.first().history_user == panolero
 
 
+@pytest.mark.parametrize(
+    ("estado", "opciones"),
+    [("MALO", {}), ("BUENO", {}), ("MALO", {"dar_de_baja": True})],
+)
+def test_registrar_conserva_baja_de_unidad(unidad, panolero, estado, opciones):
+    unidad.situacion = Unidad.Situacion.BAJA
+    unidad.estado = Unidad.Estado.REPARABLE
+    unidad.save()
+
+    registro = registrar_mantencion(
+        datos(unidad, estado_resultante=estado, **opciones), panolero
+    )
+
+    unidad.refresh_from_db()
+    assert unidad.situacion == Unidad.Situacion.BAJA
+    assert unidad.estado == registro.estado_resultante == estado
+    assert unidad.requiere_revision is False
+
+
 def test_registro_anterior_no_retrocede_plan(unidad, plan, panolero):
     hoy = timezone.localdate()
     registrar_mantencion(datos(unidad, plan=plan), panolero)
