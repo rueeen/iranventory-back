@@ -518,6 +518,7 @@ def test_registros_incluyen_unidad_detalle(cliente, unidad, panolero):
         "codigo_activo": "UTC000437291",
         "codigo_peoplesoft": "180000003256",
         "tipo_equipo_nombre": "Computador",
+        "campos_ficha_faltantes": ["marca", "modelo", "numero_serie", "ubicacion"],
     }
 
 
@@ -609,3 +610,98 @@ def test_unidad_sigue_escribible_y_detalle_es_solo_lectura(cliente, unidad):
     assert res.status_code == 200, res.data
     assert res.data["unidad"] == otra.pk
     assert res.data["unidad_detalle"]["tipo_equipo_nombre"] == "Otro equipo"
+
+
+@pytest.mark.parametrize(
+    ("marca", "con_ubicacion", "faltantes"),
+    [
+        ("Marca", True, []),
+        ("", False, ["marca", "ubicacion"]),
+        ("  ", True, ["marca"]),
+    ],
+)
+def test_api_campos_ficha_faltantes(
+    cliente, unidad, plan, panolero, marca, con_ubicacion, faltantes
+):
+    unidad.marca = marca
+    unidad.modelo = "Modelo"
+    unidad.numero_serie = "123"
+    unidad.ubicacion = baker.make(Ubicacion) if con_ubicacion else None
+    unidad.save()
+    registrar_mantencion(datos(unidad, plan=plan), panolero)
+
+    for url, campo_unidad in [
+        ("/api/unidades/", None),
+        ("/api/planes-mantencion/", "unidad"),
+        ("/api/registros-mantencion/", "unidad_detalle"),
+    ]:
+        respuesta = cliente.get(url)
+        assert respuesta.status_code == 200, respuesta.data
+        item = respuesta.data["results"][0]
+        if campo_unidad is not None:
+            item = item[campo_unidad]
+        assert item["campos_ficha_faltantes"] == faltantes
+
+
+@pytest.mark.parametrize(
+    ("inicial", "opciones", "situacion", "requiere_revision"),
+    [
+        ("DISPONIBLE", {"dar_de_baja": True}, "BAJA", False),
+        ("DISPONIBLE", {}, "REPARACION", True),
+        ("REPARACION", {}, "REPARACION", True),
+    ],
+)
+def test_api_resultado_malo_actualiza_unidad(
+    cliente, unidad, panolero, inicial, opciones, situacion, requiere_revision
+):
+    unidad.situacion = inicial
+    unidad.save()
+    respuesta = cliente.post(
+        "/api/registros-mantencion/",
+        {**datos(unidad, estado_resultante="MALO", **opciones), "unidad": unidad.pk},
+        format="json",
+    )
+    assert respuesta.status_code == 201, respuesta.data
+    assert "dar_de_baja" not in respuesta.data
+    unidad.refresh_from_db()
+    assert unidad.estado == "MALO"
+    assert unidad.situacion == situacion
+    assert unidad.requiere_revision is requiere_revision
+    assert unidad.history.first().history_user == panolero
+
+
+def test_api_rechaza_baja_con_resultado_bueno(cliente, unidad):
+    respuesta = cliente.post(
+        "/api/registros-mantencion/",
+        {
+            **datos(unidad, estado_resultante="BUENO", dar_de_baja=True),
+            "unidad": unidad.pk,
+        },
+        format="json",
+    )
+    assert respuesta.status_code == 400
+    assert respuesta.data["dar_de_baja"] == [
+        "Solo se puede dar de baja cuando el estado resultante es Malo."
+    ]
+    assert not RegistroMantencion.objects.exists()
+
+
+def test_api_baja_en_actualizacion(cliente, unidad, panolero):
+    registro = registrar_mantencion(datos(unidad, estado_resultante="MALO"), panolero)
+    url = f"/api/registros-mantencion/{registro.pk}/"
+
+    respuesta = cliente.patch(url, {"dar_de_baja": True}, format="json")
+    assert respuesta.status_code == 400
+    assert respuesta.data["dar_de_baja"] == [
+        "La baja solo se puede indicar al crear el registro."
+    ]
+
+    respuesta = cliente.patch(
+        url, {"dar_de_baja": False, "descripcion": "Revisada"}, format="json"
+    )
+    assert respuesta.status_code == 200, respuesta.data
+    assert "dar_de_baja" not in respuesta.data
+    registro.refresh_from_db()
+    assert registro.descripcion == "Revisada"
+    unidad.refresh_from_db()
+    assert unidad.situacion == "REPARACION"

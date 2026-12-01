@@ -1,8 +1,10 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.compras.models import OrdenCompra, Proveedor
 from apps.inventario.models import Unidad
 
+from .ficha import campos_ficha_faltantes
 from .models import PlanMantencion, RegistroMantencion
 
 
@@ -13,6 +15,12 @@ class UnidadMantencionSerializer(serializers.ModelSerializer):
     )
     ubicacion = serializers.StringRelatedField()
 
+    campos_ficha_faltantes = serializers.SerializerMethodField()
+
+    @extend_schema_field(serializers.ListField(child=serializers.CharField()))
+    def get_campos_ficha_faltantes(self, unidad) -> list[str]:
+        return campos_ficha_faltantes(unidad)
+
     class Meta:
         model = Unidad
         fields = [
@@ -22,6 +30,7 @@ class UnidadMantencionSerializer(serializers.ModelSerializer):
             "nombre",
             "especificacion",
             "ubicacion",
+            "campos_ficha_faltantes",
         ]
 
 
@@ -82,10 +91,19 @@ class UnidadRegistroMantencionSerializer(UnidadMantencionSerializer):
     )
 
     class Meta(UnidadMantencionSerializer.Meta):
-        fields = ["id", "codigo_activo", "codigo_peoplesoft", "tipo_equipo_nombre"]
+        fields = [
+            "id",
+            "codigo_activo",
+            "codigo_peoplesoft",
+            "tipo_equipo_nombre",
+            "campos_ficha_faltantes",
+        ]
 
 
 class RegistroMantencionSerializer(serializers.ModelSerializer):
+    dar_de_baja = serializers.BooleanField(
+        write_only=True, required=False, default=False
+    )
     unidad_detalle = UnidadRegistroMantencionSerializer(source="unidad", read_only=True)
     proveedor = ProveedorMantencionSerializer(read_only=True)
     orden_compra = OrdenMantencionSerializer(read_only=True)
@@ -124,10 +142,36 @@ class RegistroMantencionSerializer(serializers.ModelSerializer):
             "costo",
             "realizado_por",
             "estado_resultante",
+            "dar_de_baja",
             "registrado_por",
             "created_at",
         ]
         read_only_fields = ["registrado_por", "created_at"]
+
+    def validate(self, attrs):
+        if attrs.get("dar_de_baja"):
+            if self.instance is not None:
+                raise serializers.ValidationError(
+                    {
+                        "dar_de_baja": (
+                            "La baja solo se puede indicar al crear el registro."
+                        )
+                    }
+                )
+            if attrs.get("estado_resultante") != Unidad.Estado.MALO:
+                raise serializers.ValidationError(
+                    {
+                        "dar_de_baja": (
+                            "Solo se puede dar de baja cuando el estado "
+                            "resultante es Malo."
+                        )
+                    }
+                )
+        return attrs
+
+    def update(self, instance, validated_data):
+        validated_data.pop("dar_de_baja", None)
+        return super().update(instance, validated_data)
 
 
 class ResumenPlanesSerializer(serializers.Serializer):
