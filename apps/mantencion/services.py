@@ -48,8 +48,12 @@ def registrar_mantencion(datos, usuario) -> RegistroMantencion:
         plan.save(update_fields=["fecha_ultima_mantencion"])
     if registro.estado_resultante:
         unidad.estado = registro.estado_resultante
-        campos = ["estado", "situacion"]
-        if unidad.estado == Unidad.Estado.MALO:
+        campos = ["estado"]
+        if (
+            unidad.estado == Unidad.Estado.MALO
+            and unidad.situacion != Unidad.Situacion.BAJA
+        ):
+            campos.append("situacion")
             if dar_de_baja:
                 unidad.situacion = Unidad.Situacion.BAJA
             else:
@@ -61,6 +65,7 @@ def registrar_mantencion(datos, usuario) -> RegistroMantencion:
             Unidad.Estado.REPARABLE,
         }:
             unidad.situacion = Unidad.Situacion.DISPONIBLE
+            campos.append("situacion")
         unidad._history_user = usuario
         unidad.save(update_fields=campos)
     return registro
