@@ -51,6 +51,15 @@ class Prestamo(models.Model):
         on_delete=models.PROTECT,
         related_name="prestamos_solicitados",
     )
+    numero_grupos = models.PositiveSmallIntegerField(null=True, blank=True)
+    docente_responsable = models.ForeignKey(
+        "cuentas.Usuario",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="prestamos_a_cargo",
+        limit_choices_to={"rol": "DOCENTE"},
+    )
     asignatura = models.ForeignKey(
         "catalogo.Asignatura",
         on_delete=models.SET_NULL,
@@ -64,6 +73,8 @@ class Prestamo(models.Model):
         default=Estado.SOLICITADA,
     )
     fecha_solicitud = models.DateTimeField(auto_now_add=True)
+    fecha_entrega = models.DateTimeField(null=True, blank=True, editable=False)
+    fecha_recepcion = models.DateTimeField(null=True, blank=True, editable=False)
     fecha_requerida = models.DateTimeField(null=True, blank=True)
     fecha_devolucion_comprometida = models.DateTimeField(null=True, blank=True)
     aprobado_por = models.ForeignKey(

@@ -1,12 +1,16 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Q
+from django.http import HttpResponse
 from django.utils import timezone
+from django.utils.http import content_disposition_header
 from django_filters import rest_framework as filters
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 from rest_framework import decorators, response, serializers, status, viewsets
 from rest_framework.filters import OrderingFilter, SearchFilter
 
 from apps.cuentas.models import Usuario
 from apps.cuentas.permissions import PrestamoPermiso
+from apps.documentos.pdf import PdfNoDisponible, convertir_a_pdf
 
 from .filters import PrestamoFilter
 from .models import Prestamo
@@ -27,11 +31,17 @@ from .services import (
 from .services import (
     registrar_devolucion as registrar_devolucion_prestamo,
 )
+from .solicitud_docx import generar_solicitud_docx
+
+DOCX_CONTENT_TYPE = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+)
 
 
 class PrestamoViewSet(viewsets.ModelViewSet):
     queryset = Prestamo.objects.select_related(
         "solicitante",
+        "docente_responsable",
         "asignatura",
         "aprobado_por",
         "preparado_por",
@@ -49,7 +59,50 @@ class PrestamoViewSet(viewsets.ModelViewSet):
         queryset = super().get_queryset()
         if self.request.user.rol in {Usuario.Rol.PANOLERO, Usuario.Rol.DIRECTOR}:
             return queryset
-        return queryset.filter(solicitante=self.request.user)
+        propios = Q(solicitante=self.request.user)
+        if self.action == "solicitud" and self.request.user.rol == Usuario.Rol.DOCENTE:
+            propios |= Q(docente_responsable=self.request.user)
+        return queryset.filter(propios)
+
+    @extend_schema(
+        parameters=[OpenApiParameter("formato", type=str, enum=["docx", "pdf"])],
+        responses={
+            (200, DOCX_CONTENT_TYPE): OpenApiTypes.BINARY,
+            (200, "application/pdf"): OpenApiTypes.BINARY,
+        },
+        filters=False,
+    )
+    @decorators.action(detail=True, methods=["get"])
+    def solicitud(self, request, pk=None):
+        prestamo = self.get_object()
+        formato = request.query_params.get("formato", "docx")
+        if formato not in {"docx", "pdf"}:
+            return response.Response(
+                {"detail": "Formato inválido. Usa docx o pdf."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        contenido = generar_solicitud_docx(prestamo)
+        tipo_contenido = DOCX_CONTENT_TYPE
+        if formato == "pdf":
+            try:
+                contenido = convertir_a_pdf(contenido)
+            except PdfNoDisponible:
+                return response.Response(
+                    {
+                        "detail": (
+                            "La conversión a PDF no está disponible en este servidor. "
+                            "Descarga la solicitud en Word."
+                        ),
+                        "code": "pdf_no_disponible",
+                    },
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            tipo_contenido = "application/pdf"
+
+        archivo = f"Solicitud_EFC_{prestamo.pk:06d}.{formato}"
+        descarga = HttpResponse(contenido, content_type=tipo_contenido)
+        descarga["Content-Disposition"] = content_disposition_header(True, archivo)
+        return descarga
 
     @extend_schema(responses=ResumenAtrasosSerializer, filters=False)
     @decorators.action(detail=False, methods=["get"], url_path="resumen-atrasos")

@@ -1,6 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F
+from django.utils import timezone
 
 from apps.catalogo.models import TipoEquipo
 from apps.inventario.models import Unidad
@@ -141,7 +142,8 @@ def entregar_prestamo(prestamo: Prestamo, usuario=None) -> Prestamo:
 
     prestamo.estado = Prestamo.Estado.ENTREGADA
     prestamo.entregado_por = usuario
-    prestamo.save(update_fields=["estado", "entregado_por"])
+    prestamo.fecha_entrega = timezone.now()
+    prestamo.save(update_fields=["estado", "entregado_por", "fecha_entrega"])
     return prestamo
 
 
@@ -241,7 +243,8 @@ def cerrar_prestamo(prestamo: Prestamo, usuario=None) -> Prestamo:
 
     prestamo.estado = Prestamo.Estado.CERRADA
     prestamo.cerrado_por = usuario
-    prestamo.save(update_fields=["estado", "cerrado_por"])
+    prestamo.fecha_recepcion = timezone.now()
+    prestamo.save(update_fields=["estado", "cerrado_por", "fecha_recepcion"])
     return prestamo
 
 
