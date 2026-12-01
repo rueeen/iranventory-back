@@ -13,7 +13,8 @@ from apps.catalogo.models import TipoEquipo
 from apps.compras.models import ItemOrdenCompra, OrdenCompra
 from apps.compras.services import aceptar_orden_compra, enviar_revision
 from apps.cuentas.models import Usuario
-from apps.inventario.models import Unidad
+from apps.inventario.kardex import registrar_movimiento
+from apps.inventario.models import MovimientoStock, Unidad
 from apps.mantencion.models import PlanMantencion
 from apps.notificaciones.models import Notificacion
 from apps.notificaciones.services import notificar
@@ -145,6 +146,7 @@ def test_fallo_y_rollback_no_notifican(actores, django_capture_on_commit_callbac
     tipo = prestamo.detalles.get().tipo_equipo
     tipo.cantidad_necesaria = 1
     tipo.save(update_fields=["cantidad_necesaria"])
+    registrar_movimiento(tipo, MovimientoStock.Tipo.SALDO_INICIAL, 1, 1)
     sin_stock = baker.make(TipoEquipo, tipo_seguimiento="GRANEL", stock_granel=0)
     baker.make(DetallePrestamo, prestamo=prestamo, tipo_equipo=sin_stock)
     with django_capture_on_commit_callbacks(execute=True) as callbacks:
@@ -175,31 +177,77 @@ def test_orden_avisos_revision_y_resolucion(
     )
 
 
-def test_stock_bajo_solo_al_cruzar_y_una_vez_al_dia(
+def test_stock_bajo_serie_solo_al_perder_existencias(
+    actores, django_capture_on_commit_callbacks
+):
+    tipo = baker.make(TipoEquipo, nombre="Arduino", cantidad_necesaria=3)
+    reservada, disponible, _ = baker.make(Unidad, tipo_equipo=tipo, _quantity=3)
+    registrar_movimiento(tipo, MovimientoStock.Tipo.SALDO_INICIAL, 3, 3)
+    prestamo = baker.make(Prestamo, solicitante=actores["ALUMNO"], estado="APROBADA")
+    baker.make(DetallePrestamo, prestamo=prestamo, tipo_equipo=tipo, unidad=reservada)
+    actor = actores["PANOLERO"]
+
+    with django_capture_on_commit_callbacks(execute=True):
+        preparar_prestamo(prestamo, actor)
+    assert not Notificacion.objects.filter(tipo=Tipo.STOCK_BAJO).exists()
+    assert tipo.movimientos.first().saldo_total == 3
+
+    with django_capture_on_commit_callbacks(execute=True):
+        respuesta = _cliente(actor).patch(
+            f"/api/unidades/{disponible.pk}/", {"situacion": "BAJA"}
+        )
+        assert respuesta.status_code == 200, respuesta.data
+    aviso = Notificacion.objects.get(tipo=Tipo.STOCK_BAJO)
+    assert aviso.titulo == "Stock bajo: Arduino (2 de 3)"
+    assert aviso.usuario == actores["DIRECTOR"]
+
+
+def test_stock_bajo_granel_solo_al_cruzar_y_una_vez_al_dia(
     actores, django_capture_on_commit_callbacks
 ):
     tipo = baker.make(
         TipoEquipo,
         nombre="Cable",
         tipo_seguimiento="GRANEL",
+        stock_granel=25,
+        cantidad_necesaria=20,
+    )
+    registrar_movimiento(tipo, MovimientoStock.Tipo.SALDO_INICIAL, 25, 25)
+    prestamo = baker.make(Prestamo, solicitante=actores["ALUMNO"], estado="APROBADA")
+    baker.make(DetallePrestamo, prestamo=prestamo, tipo_equipo=tipo, cantidad=10)
+    with django_capture_on_commit_callbacks(execute=True):
+        preparar_prestamo(prestamo, actores["PANOLERO"])
+
+    cliente = _cliente(actores["PANOLERO"])
+    ruta = f"/api/tipos-equipo/{tipo.pk}/ajustar-stock/"
+    for stock in (14, 20, 17):
+        with django_capture_on_commit_callbacks(execute=True) as callbacks:
+            respuesta = cliente.post(ruta, {"stock_nuevo": stock, "motivo": "Conteo"})
+            assert respuesta.status_code == 200, respuesta.data
+        assert len(callbacks) == int(stock == 17)
+    aviso = Notificacion.objects.get(tipo=Tipo.STOCK_BAJO)
+    assert aviso.usuario == actores["DIRECTOR"]
+    assert aviso.titulo == "Stock bajo: Cable (15 de 20)"
+    assert aviso.clave == f"stock_bajo:{tipo.pk}:{timezone.localdate()}"
+
+
+def test_stock_bajo_sin_movimiento_anterior_no_avisa(
+    actores, django_capture_on_commit_callbacks
+):
+    tipo = baker.make(
+        TipoEquipo,
+        tipo_seguimiento="GRANEL",
         stock_granel=20,
         cantidad_necesaria=20,
     )
     cliente = _cliente(actores["PANOLERO"])
-    ruta = f"/api/tipos-equipo/{tipo.pk}/ajustar-stock/"
-    for stock in (19, 18, 20, 17):
-        with django_capture_on_commit_callbacks(execute=True) as callbacks:
-            assert (
-                cliente.post(
-                    ruta, {"stock_nuevo": stock, "motivo": "Conteo"}
-                ).status_code
-                == 200
-            )
-        assert len(callbacks) == int(stock in (19, 17))
-    aviso = Notificacion.objects.get(tipo=Tipo.STOCK_BAJO)
-    assert aviso.usuario == actores["DIRECTOR"]
-    assert aviso.titulo == "Stock bajo: Cable (19 de 20)"
-    assert aviso.clave == f"stock_bajo:{tipo.pk}:{timezone.localdate()}"
+    with django_capture_on_commit_callbacks(execute=True):
+        respuesta = cliente.post(
+            f"/api/tipos-equipo/{tipo.pk}/ajustar-stock/",
+            {"stock_nuevo": 19, "motivo": "Conteo"},
+        )
+        assert respuesta.status_code == 200, respuesta.data
+    assert not Notificacion.objects.filter(tipo=Tipo.STOCK_BAJO).exists()
 
 
 def test_generar_notificaciones_es_idempotente_y_limpia(
