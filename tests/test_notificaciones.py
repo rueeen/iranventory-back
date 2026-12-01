@@ -258,8 +258,10 @@ def test_generar_notificaciones_es_idempotente_y_limpia(
     prestamo.save()
     plan = baker.make(PlanMantencion)
     antiguo = timezone.now() - timedelta(days=91)
-    leida = baker.make(Notificacion, clave="", leida=True)
-    no_leida = baker.make(Notificacion, clave="", leida=False)
+    leida = baker.make(Notificacion, tipo=Tipo.PRESTAMO_APROBADO, clave="", leida=True)
+    no_leida = baker.make(
+        Notificacion, tipo=Tipo.PRESTAMO_APROBADO, clave="", leida=False
+    )
     Notificacion.objects.filter(pk__in=[leida.pk, no_leida.pk]).update(fecha=antiguo)
 
     def generar():
