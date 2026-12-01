@@ -15,6 +15,7 @@ from apps.mantencion.ficha_docx import generar_ficha_docx
 from apps.mantencion.serializers import FichaMantencionSerializer
 from apps.mantencion.services import enviar_a_mantencion
 
+from .kardex import auditar_unidad, eliminar_unidad
 from .models import Unidad
 from .serializers import UnidadSerializer
 
@@ -44,6 +45,24 @@ class UnidadViewSet(viewsets.ModelViewSet):
         "modelo",
         "tipo_equipo__nombre",
     ]
+
+    def perform_create(self, serializer):
+        tipo_id = serializer.validated_data["tipo_equipo"].pk
+        with auditar_unidad(tipo_id, self.request.user) as cambio:
+            cambio.unidad = serializer.save()
+
+    def perform_update(self, serializer):
+        nuevo_tipo = serializer.validated_data.get("tipo_equipo")
+        with auditar_unidad(
+            nuevo_tipo.pk if nuevo_tipo else None,
+            self.request.user,
+            unidad_id=serializer.instance.pk,
+        ) as cambio:
+            serializer.instance = cambio.unidad
+            cambio.unidad = serializer.save()
+
+    def perform_destroy(self, instance):
+        eliminar_unidad(instance.pk, self.request.user)
 
     @extend_schema(request=None, responses=UnidadSerializer)
     @decorators.action(

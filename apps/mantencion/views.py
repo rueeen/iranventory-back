@@ -105,6 +105,7 @@ class PlanMantencionViewSet(viewsets.ModelViewSet):
                 datos["archivo"],
                 simular=datos["simular"],
                 crear_faltantes=datos["crear_faltantes"],
+                usuario=request.user,
             )
         except (ValueError, BadZipFile, InvalidFileException) as exc:
             raise serializers.ValidationError(

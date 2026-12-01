@@ -87,3 +87,14 @@ class TipoEquipoSerializer(serializers.ModelSerializer):
             "brecha",
             "observaciones",
         ]
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if self.instance is not None:
+            fields["stock_granel"].read_only = True
+        return fields
+
+
+class AjusteStockSerializer(serializers.Serializer):
+    stock_nuevo = serializers.IntegerField(min_value=0, max_value=2_147_483_647)
+    motivo = serializers.CharField(min_length=3, max_length=255)

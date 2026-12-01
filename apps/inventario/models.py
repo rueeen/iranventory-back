@@ -68,3 +68,75 @@ class Unidad(models.Model):
         self.codigo_activo = (self.codigo_activo or "").strip() or None
         self.codigo_peoplesoft = (self.codigo_peoplesoft or "").strip() or None
         return super().save(*args, **kwargs)
+
+
+class MovimientoStock(models.Model):
+    class Tipo(models.TextChoices):
+        SALDO_INICIAL = "SALDO_INICIAL", "Saldo inicial"
+        ENTRADA_COMPRA = "ENTRADA_COMPRA", "Entrada por compra"
+        ALTA_MANUAL = "ALTA_MANUAL", "Alta manual"
+        IMPORTACION = "IMPORTACION", "Importación"
+        RESERVA_PRESTAMO = "RESERVA_PRESTAMO", "Reserva para préstamo"
+        LIBERACION_RESERVA = "LIBERACION_RESERVA", "Liberación de reserva"
+        ENTREGA_PRESTAMO = "ENTREGA_PRESTAMO", "Entrega de préstamo"
+        DEVOLUCION_PRESTAMO = "DEVOLUCION_PRESTAMO", "Devolución de préstamo"
+        PERDIDA_PRESTAMO = "PERDIDA_PRESTAMO", "No devuelto en préstamo"
+        ENVIO_MANTENCION = "ENVIO_MANTENCION", "Envío a mantención"
+        RETORNO_MANTENCION = "RETORNO_MANTENCION", "Retorno de mantención"
+        BAJA = "BAJA", "Baja"
+        AJUSTE = "AJUSTE", "Ajuste manual"
+
+    fecha = models.DateTimeField(auto_now_add=True, db_index=True)
+    tipo = models.CharField(max_length=30, choices=Tipo.choices)
+    tipo_equipo = models.ForeignKey(
+        "catalogo.TipoEquipo", on_delete=models.PROTECT, related_name="movimientos"
+    )
+    unidad = models.ForeignKey(
+        "inventario.Unidad",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="movimientos",
+    )
+    cantidad = models.PositiveIntegerField()
+    variacion = models.IntegerField()
+    saldo_disponible = models.IntegerField()
+    saldo_total = models.IntegerField()
+    usuario = models.ForeignKey(
+        "cuentas.Usuario",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="movimientos_stock",
+    )
+    prestamo = models.ForeignKey(
+        "prestamos.Prestamo",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="movimientos_stock",
+    )
+    orden_compra = models.ForeignKey(
+        "compras.OrdenCompra",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="movimientos_stock",
+    )
+    registro_mantencion = models.ForeignKey(
+        "mantencion.RegistroMantencion",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="movimientos_stock",
+    )
+    observacion = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["-fecha", "-id"]
+        indexes = [models.Index(fields=["tipo_equipo", "-fecha"])]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(cantidad__gt=0), name="movimiento_cantidad_positiva"
+            )
+        ]

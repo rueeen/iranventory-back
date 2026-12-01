@@ -5,7 +5,7 @@ from django.core.management import call_command
 from openpyxl import Workbook
 
 from apps.catalogo.models import TipoEquipo
-from apps.inventario.models import Unidad
+from apps.inventario.models import MovimientoStock, Unidad
 
 
 def build_workbook(path: Path) -> None:
@@ -55,6 +55,14 @@ def test_importar_inventario_crea_unidades_y_es_idempotente(tmp_path):
         == 1
     )
 
+    movimientos = MovimientoStock.objects.order_by("pk")
+    assert list(movimientos.values_list("tipo", "variacion", "saldo_total")) == [
+        ("IMPORTACION", 0, 1),
+        ("IMPORTACION", 0, 2),
+        ("IMPORTACION", 0, 3),
+        ("IMPORTACION", 0, 4),
+    ]
+
 
 @pytest.mark.django_db
 def test_importar_inventario_dry_run_no_escribe(tmp_path):
@@ -65,3 +73,4 @@ def test_importar_inventario_dry_run_no_escribe(tmp_path):
 
     assert TipoEquipo.objects.count() == 0
     assert Unidad.objects.count() == 0
+    assert not MovimientoStock.objects.exists()

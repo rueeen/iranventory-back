@@ -15,7 +15,8 @@ from openpyxl import load_workbook
 from apps.catalogo.models import TipoEquipo
 from apps.documentos.excel import copiar_estilo_fila, extender_validacion
 from apps.documentos.plantillas import ruta_plantilla
-from apps.inventario.models import Unidad
+from apps.inventario.kardex import bloquear_tipos, registrar_movimiento
+from apps.inventario.models import MovimientoStock, Unidad
 
 from .models import PlanMantencion
 
@@ -121,7 +122,7 @@ def _columnas(hoja):
     )
 
 
-def _importar_fila(valores, fila, resumen, crear_faltantes):
+def _importar_fila(valores, fila, resumen, crear_faltantes, usuario):
     (
         codigo,
         equipo,
@@ -157,11 +158,20 @@ def _importar_fila(valores, fila, resumen, crear_faltantes):
                 tipo_seguimiento=TipoEquipo.TipoSeguimiento.SERIE,
             )
             resumen.tipos_creados += 1
+        tipo = bloquear_tipos([tipo.pk])[tipo.pk]
         unidad = Unidad.objects.create(
             tipo_equipo=tipo,
             codigo_activo=activo or None,
             codigo_peoplesoft=peoplesoft or None,
             requiere_revision=True,
+        )
+        registrar_movimiento(
+            tipo,
+            MovimientoStock.Tipo.IMPORTACION,
+            1,
+            0,
+            unidad=unidad,
+            usuario=usuario,
         )
         resumen.unidades_creadas += 1
     elif peoplesoft:
@@ -221,7 +231,7 @@ def _importar_fila(valores, fila, resumen, crear_faltantes):
 
 @transaction.atomic
 def importar_plan(
-    archivo, *, simular=True, crear_faltantes=False
+    archivo, *, simular=True, crear_faltantes=False, usuario=None
 ) -> ResumenImportacionPlan:
     resumen = ResumenImportacionPlan(simulado=simular)
     libro = load_workbook(archivo, data_only=True)
@@ -236,7 +246,7 @@ def importar_plan(
             start=encabezado + 1,
         ):
             _importar_fila(
-                [valores[c] for c in columnas], fila, resumen, crear_faltantes
+                [valores[c] for c in columnas], fila, resumen, crear_faltantes, usuario
             )
         if simular:
             transaction.set_rollback(True)

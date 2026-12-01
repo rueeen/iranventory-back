@@ -1,6 +1,8 @@
 from zipfile import BadZipFile
 
+from django.db import transaction
 from django.db.models import Count, F, Q
+from django.db.models.deletion import ProtectedError
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.http import content_disposition_header
@@ -24,10 +26,18 @@ from apps.inventario.exportacion_oficial import (
     XLSX_CONTENT_TYPE,
     exportar_inventario_oficial,
 )
+from apps.inventario.kardex import (
+    bloquear_tipos,
+    registrar_alta_tipo,
+    registrar_cambio_tipo,
+    registrar_movimiento,
+)
+from apps.inventario.models import MovimientoStock
 
 from .importacion_estandar import importar_estandar
 from .models import Asignatura, Carrera, Categoria, TipoEquipo, Ubicacion
 from .serializers import (
+    AjusteStockSerializer,
     AsignaturaSerializer,
     CarreraSerializer,
     CategoriaSerializer,
@@ -111,6 +121,69 @@ class TipoEquipoViewSet(viewsets.ModelViewSet):
     filterset_class = TipoEquipoFilter
     filter_backends = [filters.DjangoFilterBackend, SearchFilter]
     search_fields = ["nombre"]
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        registrar_alta_tipo(serializer.save(), self.request.user)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        tipo = bloquear_tipos([serializer.instance.pk])[serializer.instance.pk]
+        serializer.instance = tipo
+        nuevo_seguimiento = serializer.validated_data.get("tipo_seguimiento")
+        cambia_seguimiento = nuevo_seguimiento not in (None, tipo.tipo_seguimiento)
+        if cambia_seguimiento:
+            disponible, total = tipo.stock_disponible, tipo.stock_total
+        serializer.save()
+        if cambia_seguimiento:
+            registrar_cambio_tipo(
+                tipo,
+                self.request.user,
+                disponible_antes=disponible,
+                total_antes=total,
+                observacion="Cambio de tipo de seguimiento",
+            )
+
+    def perform_destroy(self, instance):
+        try:
+            super().perform_destroy(instance)
+        except ProtectedError as exc:
+            raise serializers.ValidationError(
+                {"detail": "El tipo de equipo tiene registros asociados."}
+            ) from exc
+
+    @extend_schema(request=AjusteStockSerializer, responses=TipoEquipoSerializer)
+    @decorators.action(
+        detail=True,
+        methods=["post"],
+        url_path="ajustar-stock",
+        permission_classes=[SoloPanoleroODirector],
+    )
+    @transaction.atomic
+    def ajustar_stock(self, request, pk=None):
+        objeto = self.get_object()
+        tipo = bloquear_tipos([objeto.pk])[objeto.pk]
+        if tipo.tipo_seguimiento != TipoEquipo.TipoSeguimiento.GRANEL:
+            raise serializers.ValidationError(
+                {"detail": "Solo se puede ajustar el stock de tipos a granel."}
+            )
+        ajuste = AjusteStockSerializer(data=request.data)
+        ajuste.is_valid(raise_exception=True)
+        stock_nuevo = ajuste.validated_data["stock_nuevo"]
+        variacion = stock_nuevo - tipo.stock_granel
+        if not variacion:
+            raise serializers.ValidationError({"detail": "El stock no cambió."})
+        tipo.stock_granel = stock_nuevo
+        tipo.save(update_fields=["stock_granel"])
+        registrar_movimiento(
+            tipo,
+            MovimientoStock.Tipo.AJUSTE,
+            abs(variacion),
+            variacion,
+            usuario=request.user,
+            observacion=ajuste.validated_data["motivo"],
+        )
+        return response.Response(self.get_serializer(tipo).data)
 
     @extend_schema(
         parameters=[
