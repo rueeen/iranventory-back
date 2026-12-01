@@ -23,7 +23,7 @@ from apps.compras.views import (
     OrdenCompraViewSet,
     ProveedorViewSet,
 )
-from apps.cuentas.views import MeView, RegistroView, UsuarioViewSet
+from apps.cuentas.views import DocenteListView, MeView, RegistroView, UsuarioViewSet
 from apps.documentos.views import CapacidadesDocumentosView
 from apps.inventario.views import UnidadViewSet
 from apps.mantencion.views import PlanMantencionViewSet, RegistroMantencionViewSet
@@ -60,6 +60,7 @@ urlpatterns = [
     path("api/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("api/token/blacklist/", TokenBlacklistView.as_view(), name="token_blacklist"),
     path("api/me/", MeView.as_view(), name="me"),
+    path("api/docentes/", DocenteListView.as_view(), name="docentes"),
     path("api/registro/", RegistroView.as_view(), name="registro"),
     path(
         "api/catalogo/importar-estandar/",

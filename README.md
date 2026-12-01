@@ -100,6 +100,11 @@ fechas de solo lectura `fecha_entrega` y `fecha_recepcion`, que se registran
 al entregar y cerrar el préstamo. En préstamos anteriores, las fechas se
 recuperan del historial cuando está disponible.
 
+Para elegir un docente responsable, cualquier usuario autenticado puede usar
+`GET /api/docentes/?search=roj`. La búsqueda considera nombre, apellido y
+nombre de usuario. Devuelve docentes activos en `results`, con la paginación
+estándar y únicamente los campos `id` y `nombre`.
+
 Para regenerar la plantilla Word desde la raíz del repositorio, ejecutar
 `python scripts/construir_plantilla_solicitud.py` con las dependencias instaladas.
 
