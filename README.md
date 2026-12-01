@@ -137,8 +137,11 @@ empresa/proveedor, orden de compra interna o externa, costo y colaborador.
 Crear un registro actualiza el plan si la fecha es más reciente y aplica el
 estado resultante de la unidad. No se permite registrar una unidad `PRESTADA`.
 En `REPARACION`, un resultado `BUENO` o `REPARABLE` vuelve la unidad a
-`DISPONIBLE`; `MALO` la mantiene en reparación. Editar o eliminar un registro
-recalcula la última fecha de sus planes asociados según sus registros restantes,
+`DISPONIBLE`. Un resultado `MALO` deja la unidad en `REPARACION` con
+`requiere_revision=true`. Al crear un registro con resultado `MALO`, se puede
+enviar `dar_de_baja=true` para pasar la unidad a `BAJA`. El valor por defecto
+es `false` y solo se puede indicar la baja al crear el registro.
+Editar o eliminar un registro recalcula la última fecha de sus planes asociados según sus registros restantes,
 sin volver a modificar la unidad. Ambos modelos conservan historial.
 
 Acceso exclusivo de PAÑOLERO y DIRECTOR, incluso en lectura:
@@ -155,6 +158,13 @@ Acceso exclusivo de PAÑOLERO y DIRECTOR, incluso en lectura:
 - `/api/unidades/{id}/enviar-mantencion/`: POST; solo desde `DISPONIBLE`.
 - `/api/unidades/{id}/ficha-mantencion/`: GET; cabecera y registros por fecha
   ascendente; admite JSON, Word y PDF cuando LibreOffice está disponible.
+
+El campo de solo lectura `campos_ficha_faltantes` aparece en las unidades de
+`/api/unidades/`, en `unidad` dentro de los planes y en `unidad_detalle`
+dentro de los registros. Lista los datos pendientes para completar la ficha
+en este orden: `marca`, `modelo`, `numero_serie`, `ubicacion`. Los textos
+compuestos solo por espacios cuentan como vacíos. Una lista vacía indica que
+los cuatro datos están completos.
 
 La ficha toma el área y sede de `INVENTARIO_AREA` e `INVENTARIO_SEDE`, con valores
 predeterminados "Informática, Ciberseguridad y Telecomunicaciones" y "Arica".

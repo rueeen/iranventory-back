@@ -27,6 +27,7 @@ def enviar_a_mantencion(unidad, usuario):
 @transaction.atomic
 def registrar_mantencion(datos, usuario) -> RegistroMantencion:
     datos = dict(datos)
+    dar_de_baja = datos.pop("dar_de_baja", False)
     unidad = Unidad.objects.select_for_update().get(pk=datos["unidad"].pk)
     if unidad.situacion == Unidad.Situacion.PRESTADA:
         raise ValidationError("No se puede registrar mantención de una unidad prestada")
@@ -47,11 +48,21 @@ def registrar_mantencion(datos, usuario) -> RegistroMantencion:
         plan.save(update_fields=["fecha_ultima_mantencion"])
     if registro.estado_resultante:
         unidad.estado = registro.estado_resultante
-        if unidad.situacion == Unidad.Situacion.REPARACION:
-            if unidad.estado in {Unidad.Estado.BUENO, Unidad.Estado.REPARABLE}:
-                unidad.situacion = Unidad.Situacion.DISPONIBLE
+        campos = ["estado", "situacion"]
+        if unidad.estado == Unidad.Estado.MALO:
+            if dar_de_baja:
+                unidad.situacion = Unidad.Situacion.BAJA
+            else:
+                unidad.situacion = Unidad.Situacion.REPARACION
+                unidad.requiere_revision = True
+                campos.append("requiere_revision")
+        elif unidad.situacion == Unidad.Situacion.REPARACION and unidad.estado in {
+            Unidad.Estado.BUENO,
+            Unidad.Estado.REPARABLE,
+        }:
+            unidad.situacion = Unidad.Situacion.DISPONIBLE
         unidad._history_user = usuario
-        unidad.save(update_fields=["estado", "situacion"])
+        unidad.save(update_fields=campos)
     return registro
 
 

@@ -127,7 +127,12 @@ class PlanMantencionViewSet(viewsets.ModelViewSet):
 )
 class RegistroMantencionViewSet(viewsets.ModelViewSet):
     queryset = RegistroMantencion.objects.select_related(
-        "unidad", "unidad__tipo_equipo", "plan", "proveedor", "orden_compra"
+        "unidad",
+        "unidad__tipo_equipo",
+        "unidad__ubicacion",
+        "plan",
+        "proveedor",
+        "orden_compra",
     )
     serializer_class = RegistroMantencionSerializer
     permission_classes = [SoloPanoleroODirector]

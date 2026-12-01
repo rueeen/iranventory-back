@@ -1,7 +1,9 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.catalogo.models import TipoEquipo, Ubicacion
 from apps.catalogo.serializers import TipoEquipoSerializer, UbicacionSerializer
+from apps.mantencion.ficha import campos_ficha_faltantes
 
 from .models import Unidad
 
@@ -22,6 +24,12 @@ class UnidadSerializer(serializers.ModelSerializer):
         write_only=True,
     )
 
+    campos_ficha_faltantes = serializers.SerializerMethodField()
+
+    @extend_schema_field(serializers.ListField(child=serializers.CharField()))
+    def get_campos_ficha_faltantes(self, unidad) -> list[str]:
+        return campos_ficha_faltantes(unidad)
+
     class Meta:
         model = Unidad
         fields = [
@@ -38,6 +46,7 @@ class UnidadSerializer(serializers.ModelSerializer):
             "estado",
             "situacion",
             "ubicacion",
+            "campos_ficha_faltantes",
             "ubicacion_id",
             "requiere_revision",
         ]
