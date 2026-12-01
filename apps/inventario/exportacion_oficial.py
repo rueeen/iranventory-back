@@ -20,7 +20,7 @@ FILA_MODELO = 6
 SUFIJO_NUMERICO = re.compile(r"^(.*?)(\d+)$")
 
 
-def compactar_codigos(codigos: list[str]) -> str:
+def compactar_codigos(codigos: list[str], *, minimo_rango: int = 3) -> str:
     grupos = defaultdict(list)
     segmentos = []
     for codigo in codigos:
@@ -37,7 +37,7 @@ def compactar_codigos(codigos: list[str]) -> str:
             enumerate(sorted(grupo)), key=lambda entrada: entrada[1][0] - entrada[0]
         ):
             consecutivos = [codigo for _, codigo in tramo]
-            if len(consecutivos) >= 3:
+            if len(consecutivos) >= minimo_rango:
                 inicio, primero = consecutivos[0]
                 ultimo = consecutivos[-1][1]
                 segmentos.append((prefijo, inicio, f"{primero} a {ultimo}"))

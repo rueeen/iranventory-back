@@ -86,6 +86,23 @@ actual debe documentarse e implementarse por separado.
    python manage.py makemigrations --check --dry-run
    ```
 
+## Solicitud de Instrumentación e Insumos (EFC)
+
+`GET /api/prestamos/{id}/solicitud/?formato=docx|pdf` descarga la solicitud
+oficial. El formato predeterminado es Word. Pueden descargarla el solicitante,
+su docente responsable, PAÑOLERO y DIRECTOR. Si LibreOffice no está disponible,
+la descarga PDF responde 503 con `code: "pdf_no_disponible"`.
+
+Al crear o editar un préstamo se pueden enviar `numero_grupos` y
+`docente_responsable_id` (ID de un usuario con rol DOCENTE). Ambos son
+opcionales. La respuesta incluye el nombre del `docente_responsable` y las
+fechas de solo lectura `fecha_entrega` y `fecha_recepcion`, que se registran
+al entregar y cerrar el préstamo. En préstamos anteriores, las fechas se
+recuperan del historial cuando está disponible.
+
+Para regenerar la plantilla Word desde la raíz del repositorio, ejecutar
+`python scripts/construir_plantilla_solicitud.py` con las dependencias instaladas.
+
 ## Exportar inventario oficial
 
 Los roles PAÑOLERO y DIRECTOR pueden descargar el Excel institucional con

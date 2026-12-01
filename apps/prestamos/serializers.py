@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from apps.catalogo.models import Asignatura, TipoEquipo
 from apps.catalogo.serializers import AsignaturaSerializer, TipoEquipoSerializer
+from apps.cuentas.models import Usuario
 from apps.inventario.models import Unidad
 from apps.inventario.serializers import UnidadSerializer
 
@@ -78,6 +79,15 @@ class PrestamoSerializer(serializers.ModelSerializer):
         source="asignatura",
         write_only=True,
     )
+    docente_responsable = serializers.SerializerMethodField()
+
+    docente_responsable_id = serializers.PrimaryKeyRelatedField(
+        source="docente_responsable",
+        queryset=Usuario.objects.filter(rol=Usuario.Rol.DOCENTE),
+        allow_null=True,
+        required=False,
+        write_only=True,
+    )
     detalles = DetallePrestamoSerializer(many=True, required=False)
 
     class Meta:
@@ -85,6 +95,11 @@ class PrestamoSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "solicitante",
+            "numero_grupos",
+            "docente_responsable",
+            "docente_responsable_id",
+            "fecha_entrega",
+            "fecha_recepcion",
             "asignatura",
             "asignatura_id",
             "estado",
@@ -105,12 +120,20 @@ class PrestamoSerializer(serializers.ModelSerializer):
             "solicitante",
             "estado",
             "fecha_solicitud",
+            "fecha_entrega",
+            "fecha_recepcion",
             "aprobado_por",
             "preparado_por",
             "entregado_por",
             "cerrado_por",
             "motivo_rechazo",
         ]
+
+    def get_docente_responsable(self, obj) -> str | None:
+        docente = obj.docente_responsable
+        if docente is None:
+            return None
+        return docente.get_full_name() or docente.username
 
     def get_esta_atrasado(self, obj) -> bool:
         return obj.esta_atrasado()
