@@ -11,11 +11,64 @@ from rest_framework.test import APIClient
 from apps.catalogo.models import Asignatura, Carrera, Categoria, TipoEquipo, Ubicacion
 from apps.cuentas.models import Usuario
 from apps.documentos.plantillas import ruta_plantilla
-from apps.inventario.exportacion_oficial import exportar_inventario_oficial
+from apps.inventario.exportacion_oficial import (
+    compactar_codigos,
+    exportar_inventario_oficial,
+)
 from apps.inventario.models import Unidad
 
 pytestmark = pytest.mark.django_db
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@pytest.mark.parametrize(
+    ("codigos", "esperado"),
+    [
+        (["UTC-1002", "UTC-1000", "UTC-1001"], "UTC-1000 a UTC-1002"),
+        (
+            [
+                "UTC-1008",
+                "UTC-1002",
+                "LAB-A",
+                "UTC-1000",
+                "UTC-1007",
+                "UTC-1001",
+                "UTC-1005",
+            ],
+            "LAB-A\nUTC-1000 a UTC-1002\nUTC-1005\nUTC-1007\nUTC-1008",
+        ),
+        (["A-010", "A-009"], "A-009\nA-010"),
+        (["A-011", "A-009", "A-010", "A-12"], "A-009 a A-011\nA-12"),
+        (["A-11", "A-009", "A-10"], "A-009\nA-10\nA-11"),
+        (["LAB-Z", "LAB-A"], "LAB-A\nLAB-Z"),
+        ([], ""),
+    ],
+)
+def test_compactar_codigos(codigos, esperado):
+    assert compactar_codigos(codigos) == esperado
+
+
+def test_exportacion_compacta_codigos_de_un_equipo():
+    equipo = baker.make(TipoEquipo, nombre="Arduino UNO R3")
+    for numero in range(1000, 1015):
+        baker.make(Unidad, tipo_equipo=equipo, codigo_activo=f"UTC-{numero}")
+
+    with BytesIO(exportar_inventario_oficial()) as archivo:
+        libro = load_workbook(archivo)
+        assert libro["Equipos"]["A6"].value == "UTC-1000 a UTC-1014"
+        libro.close()
+
+
+@pytest.mark.parametrize(("cantidad", "altura"), [(15, 225), (40, 409)])
+def test_altura_de_equipo_con_codigos_sueltos(cantidad, altura):
+    equipo = baker.make(TipoEquipo)
+    for numero in range(cantidad):
+        baker.make(Unidad, tipo_equipo=equipo, codigo_activo=f"UTC-{1000 + 2 * numero}")
+
+    with BytesIO(exportar_inventario_oficial()) as archivo:
+        libro = load_workbook(archivo)
+        assert libro["Equipos"].row_dimensions[6].height == altura
+        libro.close()
 
 
 def test_exportacion_respeta_plantilla_y_datos(settings):

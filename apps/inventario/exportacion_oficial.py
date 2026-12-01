@@ -1,6 +1,8 @@
-from collections import Counter
+import re
+from collections import Counter, defaultdict
 from copy import copy
 from io import BytesIO
+from itertools import groupby
 from math import ceil
 
 from django.conf import settings
@@ -15,9 +17,39 @@ from .models import Unidad
 
 XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 FILA_MODELO = 6
+SUFIJO_NUMERICO = re.compile(r"^(.*?)(\d+)$")
 
 
-def _escribir_fila(hoja, fila, valores):
+def compactar_codigos(codigos: list[str]) -> str:
+    grupos = defaultdict(list)
+    segmentos = []
+    for codigo in codigos:
+        coincidencia = SUFIJO_NUMERICO.fullmatch(codigo)
+        if coincidencia is None:
+            segmentos.append((codigo, -1, codigo))
+            continue
+        prefijo, sufijo = coincidencia.groups()
+        grupos[prefijo, len(sufijo)].append((int(sufijo), codigo))
+
+    for (prefijo, _), grupo in grupos.items():
+        # Restar el índice mantiene la misma clave mientras los números sean seguidos.
+        for _, tramo in groupby(
+            enumerate(sorted(grupo)), key=lambda entrada: entrada[1][0] - entrada[0]
+        ):
+            consecutivos = [codigo for _, codigo in tramo]
+            if len(consecutivos) >= 3:
+                inicio, primero = consecutivos[0]
+                ultimo = consecutivos[-1][1]
+                segmentos.append((prefijo, inicio, f"{primero} a {ultimo}"))
+            else:
+                segmentos.extend(
+                    (prefijo, numero, codigo) for numero, codigo in consecutivos
+                )
+
+    return "\n".join(texto for _, _, texto in sorted(segmentos))
+
+
+def _escribir_fila(hoja, fila, valores, *, altura_maxima=409):
     copiar_estilo_fila(hoja, FILA_MODELO, fila, range(1, len(valores) + 1))
     lineas = 1
     for columna, valor in enumerate(valores, start=1):
@@ -33,7 +65,7 @@ def _escribir_fila(hoja, fila, valores):
                 lineas,
                 sum(max(1, ceil(len(linea) / ancho)) for linea in valor.split("\n")),
             )
-    hoja.row_dimensions[fila].height = min(120, max(30, 15 * lineas))
+    hoja.row_dimensions[fila].height = min(altura_maxima, max(30, 15 * lineas))
 
 
 def _escribir_equipo(hoja, fila, tipo, unidades):
@@ -46,7 +78,7 @@ def _escribir_equipo(hoja, fila, tipo, unidades):
         hoja,
         fila,
         (
-            "\n".join(sorted(u.codigo_activo for u in unidades if u.codigo_activo)),
+            compactar_codigos([u.codigo_activo for u in unidades if u.codigo_activo]),
             tipo.nombre,
             tipo.especificacion,
             "\n".join(carrera.nombre for carrera in tipo.carreras.all()),
@@ -128,6 +160,7 @@ def exportar_inventario_oficial(ubicacion=None, categoria=None) -> bytes:
                         tipo.stock_granel,
                         tipo.observaciones,
                     ),
+                    altura_maxima=120,
                 )
                 fila_insumo += 1
 
