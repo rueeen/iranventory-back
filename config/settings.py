@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "apps.compras",
     "apps.prestamos",
     "apps.mantencion",
+    "apps.notificaciones",
 ]
 
 MIDDLEWARE = [

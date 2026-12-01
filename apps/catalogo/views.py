@@ -1,7 +1,6 @@
 from zipfile import BadZipFile
 
 from django.db import transaction
-from django.db.models import Count, F, Q
 from django.db.models.deletion import ProtectedError
 from django.http import HttpResponse
 from django.utils import timezone
@@ -62,21 +61,7 @@ class TipoEquipoFilter(filters.FilterSet):
         fields = ["categoria", "tipo_seguimiento", "carrera", "asignatura"]
 
     def filter_con_brecha(self, queryset, name, value):
-        queryset = queryset.annotate(
-            unidades_activas=Count(
-                "unidades",
-                filter=~Q(unidades__situacion="BAJA"),
-                distinct=True,
-            ),
-        )
-        granel = Q(tipo_seguimiento=TipoEquipo.TipoSeguimiento.GRANEL)
-        con_brecha = (granel & Q(cantidad_necesaria__gt=F("stock_granel"))) | (
-            ~granel & Q(cantidad_necesaria__gt=F("unidades_activas"))
-        )
-
-        if value:
-            return queryset.filter(con_brecha).distinct()
-        return queryset.exclude(con_brecha).distinct()
+        return queryset.con_brecha(value)
 
 
 class CategoriaViewSet(viewsets.ModelViewSet):

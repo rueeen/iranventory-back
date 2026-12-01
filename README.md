@@ -108,6 +108,25 @@ estándar y únicamente los campos `id` y `nombre`.
 Para regenerar la plantilla Word desde la raíz del repositorio, ejecutar
 `python scripts/construir_plantilla_solicitud.py` con las dependencias instaladas.
 
+## Notificaciones y contadores
+
+- `GET /api/notificaciones/`: bandeja propia, paginada. Admite `?leida=false`.
+- `POST /api/notificaciones/{id}/marcar-leida/`: marca una notificación propia
+  como leída y responde 204.
+- `POST /api/notificaciones/marcar-todas-leidas/`: devuelve `{"actualizadas": n}`.
+- `GET /api/notificaciones/resumen/`: devuelve `no_leidas` y los contadores
+  del menú. ALUMNO y DOCENTE solo ven atrasos de préstamos propios, y DOCENTE
+  también los de préstamos a su cargo. Los demás contadores son para
+  PAÑOLERO y DIRECTOR.
+
+En PythonAnywhere, crear una **Scheduled Task** diaria que ejecute
+`python manage.py generar_notificaciones` desde el checkout con el Python
+del entorno virtual y las mismas variables que usa Django. Por ejemplo,
+`cd /ruta/a/iranventory-back && /ruta/al/venv/bin/python manage.py generar_notificaciones`.
+La tarea genera avisos de atrasos y mantenciones vencidas y elimina las
+notificaciones leídas de hace más de 90 días. Las claves de avisos periódicos
+eliminados se conservan para evitar que reaparezca el mismo vencimiento.
+
 ## Kardex de stock
 
 PAÑOLERO y DIRECTOR pueden consultar `GET /api/movimientos-stock/` y descargar

@@ -3,8 +3,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from django.db import transaction
+from django.utils import timezone
 
 from apps.catalogo.models import TipoEquipo
+from apps.notificaciones.models import Notificacion
+from apps.notificaciones.services import notificar, usuarios_staff
 
 from .models import MovimientoStock, Unidad
 
@@ -45,8 +48,10 @@ def registrar_movimiento(
         return None
     if cantidad < 0:
         raise ValueError("La cantidad del movimiento debe ser positiva.")
-    tipo_equipo.refresh_from_db(fields=["stock_granel", "tipo_seguimiento"])
-    return MovimientoStock.objects.create(
+    tipo_equipo.refresh_from_db(
+        fields=["nombre", "stock_granel", "tipo_seguimiento", "cantidad_necesaria"]
+    )
+    movimiento = MovimientoStock.objects.create(
         tipo_equipo=tipo_equipo,
         tipo=tipo,
         cantidad=cantidad,
@@ -60,6 +65,18 @@ def registrar_movimiento(
         registro_mantencion=registro_mantencion,
         observacion=observacion,
     )
+    disponible = movimiento.saldo_disponible
+    umbral = tipo_equipo.cantidad_necesaria
+    if umbral > 0 and disponible < umbral <= disponible - variacion:
+        fecha = timezone.localdate(movimiento.fecha)
+        notificar(
+            usuarios_staff(),
+            Notificacion.Tipo.STOCK_BAJO,
+            f"Stock bajo: {tipo_equipo.nombre} ({disponible} de {umbral})",
+            clave=f"stock_bajo:{tipo_equipo.pk}:{fecha}",
+            excluir=usuario,
+        )
+    return movimiento
 
 
 @dataclass

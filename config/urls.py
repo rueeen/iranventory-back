@@ -28,6 +28,7 @@ from apps.documentos.views import CapacidadesDocumentosView
 from apps.inventario.movimientos import MovimientoStockViewSet
 from apps.inventario.views import UnidadViewSet
 from apps.mantencion.views import PlanMantencionViewSet, RegistroMantencionViewSet
+from apps.notificaciones.views import NotificacionViewSet
 from apps.prestamos.views import PrestamoViewSet
 
 router = DefaultRouter()
@@ -50,6 +51,7 @@ router.register(
     "registros-mantencion", RegistroMantencionViewSet, basename="registro-mantencion"
 )
 router.register("prestamos", PrestamoViewSet, basename="prestamo")
+router.register("notificaciones", NotificacionViewSet, basename="notificacion")
 router.register("usuarios", UsuarioViewSet, basename="usuario")
 
 urlpatterns = [
