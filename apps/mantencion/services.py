@@ -3,7 +3,12 @@ from django.db import transaction
 from django.db.models import Max
 
 from apps.cuentas.models import Usuario
-from apps.inventario.models import Unidad
+from apps.inventario.kardex import (
+    bloquear_tipos,
+    disponibilidad_unidad,
+    registrar_movimiento,
+)
+from apps.inventario.models import MovimientoStock, Unidad
 
 from .models import PlanMantencion, RegistroMantencion
 
@@ -18,9 +23,19 @@ def enviar_a_mantencion(unidad, usuario):
             "Solo se puede enviar a mantención una unidad DISPONIBLE; "
             f"la unidad está {unidad.situacion}."
         )
+    tipo = bloquear_tipos([unidad.tipo_equipo_id])[unidad.tipo_equipo_id]
+    disponible = disponibilidad_unidad(unidad, tipo)
     unidad.situacion = Unidad.Situacion.REPARACION
     unidad._history_user = usuario
     unidad.save(update_fields=["situacion"])
+    registrar_movimiento(
+        tipo,
+        MovimientoStock.Tipo.ENVIO_MANTENCION,
+        1,
+        -disponible,
+        unidad=unidad,
+        usuario=usuario,
+    )
     return unidad
 
 
@@ -47,6 +62,9 @@ def registrar_mantencion(datos, usuario) -> RegistroMantencion:
         plan._history_user = usuario
         plan.save(update_fields=["fecha_ultima_mantencion"])
     if registro.estado_resultante:
+        tipo = bloquear_tipos([unidad.tipo_equipo_id])[unidad.tipo_equipo_id]
+        situacion_anterior = unidad.situacion
+        disponible_antes = disponibilidad_unidad(unidad, tipo)
         unidad.estado = registro.estado_resultante
         campos = ["estado"]
         if (
@@ -68,6 +86,26 @@ def registrar_mantencion(datos, usuario) -> RegistroMantencion:
             campos.append("situacion")
         unidad._history_user = usuario
         unidad.save(update_fields=campos)
+        variacion = disponibilidad_unidad(unidad, tipo) - disponible_antes
+        movimiento = None
+        if unidad.situacion != situacion_anterior:
+            movimiento = {
+                Unidad.Situacion.BAJA: MovimientoStock.Tipo.BAJA,
+                Unidad.Situacion.DISPONIBLE: MovimientoStock.Tipo.RETORNO_MANTENCION,
+                Unidad.Situacion.REPARACION: MovimientoStock.Tipo.ENVIO_MANTENCION,
+            }[unidad.situacion]
+        elif variacion:
+            movimiento = MovimientoStock.Tipo.AJUSTE
+        if movimiento is not None:
+            registrar_movimiento(
+                tipo,
+                movimiento,
+                1,
+                variacion,
+                unidad=unidad,
+                usuario=usuario,
+                registro_mantencion=registro,
+            )
     return registro
 
 

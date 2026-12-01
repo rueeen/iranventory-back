@@ -4,7 +4,8 @@ from django.db.models import F, Max
 from django.utils import timezone
 
 from apps.catalogo.models import TipoEquipo
-from apps.inventario.models import Unidad
+from apps.inventario.kardex import bloquear_tipos, registrar_movimiento
+from apps.inventario.models import MovimientoStock, Unidad
 
 from .models import ItemOrdenCompra, OrdenCompra
 
@@ -87,15 +88,18 @@ def aceptar_orden_compra(orden_compra: OrdenCompra, usuario=None) -> OrdenCompra
     if not items:
         raise ValidationError("La orden debe tener al menos un ítem.")
 
+    tipos = bloquear_tipos(item.tipo_equipo_id for item in items)
+    for item in items:
+        item.tipo_equipo = tipos[item.tipo_equipo_id]
     codigos_por_item = _validar_items_para_aceptacion(items)
 
     for item in items:
         if item.cantidad_recibida == 0:
             continue
         if item.tipo_equipo.tipo_seguimiento == TipoEquipo.TipoSeguimiento.SERIE:
-            _crear_unidades(item, codigos_por_item[item.pk])
+            _crear_unidades(item, codigos_por_item[item.pk], usuario)
         else:
-            _sumar_stock_granel(item)
+            _sumar_stock_granel(item, usuario)
 
     orden_compra.estado = OrdenCompra.Estado.ACEPTADA
     orden_compra.revisado_por = usuario
@@ -135,7 +139,7 @@ def rechazar_orden_compra(
 
 def _items_bloqueados(orden_compra: OrdenCompra) -> list[ItemOrdenCompra]:
     return list(
-        ItemOrdenCompra.objects.select_for_update()
+        ItemOrdenCompra.objects.select_for_update(of=("self",))
         .select_related("tipo_equipo", "tipo_equipo__ubicacion_default", "ubicacion")
         .filter(orden_compra=orden_compra)
         .order_by("id")
@@ -228,21 +232,36 @@ def _repetidos(valores: list[str]) -> set[str]:
     return repetidos
 
 
-def _crear_unidades(item: ItemOrdenCompra, codigos: list[str]) -> None:
+def _crear_unidades(item: ItemOrdenCompra, codigos: list[str], usuario) -> None:
     ubicacion = item.ubicacion or item.tipo_equipo.ubicacion_default
-    Unidad.objects.bulk_create([
-        Unidad(
+    for codigo in codigos:
+        unidad = Unidad.objects.create(
             tipo_equipo=item.tipo_equipo,
             codigo_activo=codigo,
             estado=Unidad.Estado.BUENO,
             situacion=Unidad.Situacion.DISPONIBLE,
             ubicacion=ubicacion,
         )
-        for codigo in codigos
-    ])
+        registrar_movimiento(
+            item.tipo_equipo,
+            MovimientoStock.Tipo.ENTRADA_COMPRA,
+            1,
+            1,
+            unidad=unidad,
+            usuario=usuario,
+            orden_compra=item.orden_compra,
+        )
 
 
-def _sumar_stock_granel(item: ItemOrdenCompra) -> None:
-    TipoEquipo.objects.select_for_update().filter(pk=item.tipo_equipo_id).update(
+def _sumar_stock_granel(item: ItemOrdenCompra, usuario) -> None:
+    TipoEquipo.objects.filter(pk=item.tipo_equipo_id).update(
         stock_granel=F("stock_granel") + item.cantidad_recibida,
+    )
+    registrar_movimiento(
+        item.tipo_equipo,
+        MovimientoStock.Tipo.ENTRADA_COMPRA,
+        item.cantidad_recibida,
+        item.cantidad_recibida,
+        usuario=usuario,
+        orden_compra=item.orden_compra,
     )

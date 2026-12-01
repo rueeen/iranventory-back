@@ -9,7 +9,12 @@ from django.db import transaction
 from openpyxl import load_workbook
 
 from apps.catalogo.models import Asignatura, Carrera, TipoEquipo
-from apps.inventario.models import Unidad
+from apps.inventario.kardex import (
+    bloquear_tipos,
+    disponibilidad_unidad,
+    registrar_movimiento,
+)
+from apps.inventario.models import MovimientoStock, Unidad
 
 CODIGO_ACTIVO_RE = re.compile(r"\b\d{2}-\d+\b")
 CODIGO_SIN_GUION_RE = re.compile(r"\b\d{10,}\b")
@@ -230,8 +235,8 @@ class Command(BaseCommand):
                 cantidad_sin_codigo = 1
             row_requires_review = row_requires_review or cantidad_sin_codigo > 0
 
-            tipo_equipo, tipo_created = TipoEquipo.objects.get_or_create(
-                nombre=nombre)
+            tipo_equipo, tipo_created = TipoEquipo.objects.get_or_create(nombre=nombre)
+            tipo_equipo = bloquear_tipos([tipo_equipo.pk])[tipo_equipo.pk]
             if tipo_created:
                 summary.tipos_creados += 1
 
@@ -262,10 +267,17 @@ class Command(BaseCommand):
                     row_marked = True
                     continue
 
-                Unidad.objects.create(
+                unidad = Unidad.objects.create(
                     tipo_equipo=tipo_equipo,
                     codigo_activo=codigo,
                     requiere_revision=row_requires_review,
+                )
+                registrar_movimiento(
+                    tipo_equipo,
+                    MovimientoStock.Tipo.IMPORTACION,
+                    1,
+                    disponibilidad_unidad(unidad, tipo_equipo),
+                    unidad=unidad,
                 )
                 seen_codes.add(codigo)
                 summary.unidades_con_codigo += 1
@@ -329,8 +341,15 @@ class Command(BaseCommand):
             requiere_revision=True,
         ).count()
         units_to_create = max(requested_count - existing_count, 0)
-        Unidad.objects.bulk_create(
-            Unidad(tipo_equipo=tipo_equipo, requiere_revision=True)
-            for _ in range(units_to_create)
-        )
+        for _ in range(units_to_create):
+            unidad = Unidad.objects.create(
+                tipo_equipo=tipo_equipo, requiere_revision=True
+            )
+            registrar_movimiento(
+                tipo_equipo,
+                MovimientoStock.Tipo.IMPORTACION,
+                1,
+                0,
+                unidad=unidad,
+            )
         return units_to_create

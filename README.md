@@ -108,6 +108,25 @@ estándar y únicamente los campos `id` y `nombre`.
 Para regenerar la plantilla Word desde la raíz del repositorio, ejecutar
 `python scripts/construir_plantilla_solicitud.py` con las dependencias instaladas.
 
+## Kardex de stock
+
+PAÑOLERO y DIRECTOR pueden consultar `GET /api/movimientos-stock/` y descargar
+el Excel con `GET /api/movimientos-stock/exportar/`. Ambas rutas aceptan
+`tipo_equipo`, `unidad`, `tipo` (repetible), `prestamo`, `orden_compra`,
+`usuario`, `desde`, `hasta` (fecha y hora ISO 8601) y `search`.
+
+El Kardex distingue la variación del stock disponible y los saldos disponible
+y total. El préstamo descuenta al preparar. La entrega y las pérdidas de
+insumos se registran sin descontar por segunda vez. La migración incorpora
+un saldo inicial por cada tipo existente. La importación del estándar
+actualiza el catálogo y las cantidades necesarias, por lo que no registra
+movimientos de stock físico.
+
+Para ajustar un tipo a granel, usar
+`POST /api/tipos-equipo/{id}/ajustar-stock/` con `stock_nuevo` y `motivo`.
+La creación de un tipo admite stock inicial y las actualizaciones ordinarias
+ignoran `stock_granel`.
+
 ## Exportar inventario oficial
 
 Los roles PAÑOLERO y DIRECTOR pueden descargar el Excel institucional con

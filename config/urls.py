@@ -25,6 +25,7 @@ from apps.compras.views import (
 )
 from apps.cuentas.views import DocenteListView, MeView, RegistroView, UsuarioViewSet
 from apps.documentos.views import CapacidadesDocumentosView
+from apps.inventario.movimientos import MovimientoStockViewSet
 from apps.inventario.views import UnidadViewSet
 from apps.mantencion.views import PlanMantencionViewSet, RegistroMantencionViewSet
 from apps.prestamos.views import PrestamoViewSet
@@ -35,6 +36,9 @@ router.register("carreras", CarreraViewSet, basename="carrera")
 router.register("asignaturas", AsignaturaViewSet, basename="asignatura")
 router.register("ubicaciones", UbicacionViewSet, basename="ubicacion")
 router.register("tipos-equipo", TipoEquipoViewSet, basename="tipo-equipo")
+router.register(
+    "movimientos-stock", MovimientoStockViewSet, basename="movimiento-stock"
+)
 router.register("unidades", UnidadViewSet, basename="unidad")
 router.register("proveedores", ProveedorViewSet, basename="proveedor")
 router.register("ordenes-compra", OrdenCompraViewSet, basename="orden-compra")
