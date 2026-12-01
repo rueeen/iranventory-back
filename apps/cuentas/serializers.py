@@ -19,6 +19,17 @@ class UsuarioSerializer(serializers.ModelSerializer):
         return value
 
 
+class DocenteOpcionSerializer(serializers.ModelSerializer):
+    nombre = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Usuario
+        fields = ["id", "nombre"]
+
+    def get_nombre(self, obj) -> str:
+        return obj.get_full_name() or obj.username
+
+
 class UsuarioAdminSerializer(serializers.ModelSerializer):
     class Meta:
         model = Usuario

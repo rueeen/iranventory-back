@@ -1,7 +1,8 @@
 from django_filters import rest_framework as filters
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, viewsets
 from rest_framework.filters import SearchFilter
-from rest_framework.generics import CreateAPIView, RetrieveUpdateAPIView
+from rest_framework.generics import CreateAPIView, ListAPIView, RetrieveUpdateAPIView
 from rest_framework.permissions import (
     SAFE_METHODS,
     AllowAny,
@@ -11,7 +12,12 @@ from rest_framework.permissions import (
 from rest_framework.response import Response
 
 from .models import Usuario
-from .serializers import RegistroSerializer, UsuarioAdminSerializer, UsuarioSerializer
+from .serializers import (
+    DocenteOpcionSerializer,
+    RegistroSerializer,
+    UsuarioAdminSerializer,
+    UsuarioSerializer,
+)
 
 
 class MeView(RetrieveUpdateAPIView):
@@ -26,6 +32,17 @@ class MeView(RetrieveUpdateAPIView):
 class RegistroView(CreateAPIView):
     serializer_class = RegistroSerializer
     permission_classes = [AllowAny]
+
+
+@extend_schema(summary="Buscar docentes", parameters=[OpenApiParameter("search", str)])
+class DocenteListView(ListAPIView):
+    serializer_class = DocenteOpcionSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Usuario.objects.filter(rol=Usuario.Rol.DOCENTE, is_active=True).order_by(
+        "first_name", "last_name", "username"
+    )
+    filter_backends = [SearchFilter]
+    search_fields = ["first_name", "last_name", "username"]
 
 
 class UsuarioPermiso(BasePermission):
