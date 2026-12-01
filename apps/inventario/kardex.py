@@ -51,13 +51,21 @@ def registrar_movimiento(
     tipo_equipo.refresh_from_db(
         fields=["nombre", "stock_granel", "tipo_seguimiento", "cantidad_necesaria"]
     )
+    total_despues = tipo_equipo.stock_total
+    umbral = tipo_equipo.cantidad_necesaria
+    total_antes = None
+    if umbral > 0 and total_despues < umbral:
+        total_antes = tipo_equipo.movimientos.values_list(
+            "saldo_total", flat=True
+        ).first()
+
     movimiento = MovimientoStock.objects.create(
         tipo_equipo=tipo_equipo,
         tipo=tipo,
         cantidad=cantidad,
         variacion=variacion,
         saldo_disponible=tipo_equipo.stock_disponible,
-        saldo_total=tipo_equipo.stock_total,
+        saldo_total=total_despues,
         unidad=unidad,
         usuario=usuario,
         prestamo=prestamo,
@@ -65,14 +73,12 @@ def registrar_movimiento(
         registro_mantencion=registro_mantencion,
         observacion=observacion,
     )
-    disponible = movimiento.saldo_disponible
-    umbral = tipo_equipo.cantidad_necesaria
-    if umbral > 0 and disponible < umbral <= disponible - variacion:
+    if total_antes is not None and umbral <= total_antes:
         fecha = timezone.localdate(movimiento.fecha)
         notificar(
             usuarios_staff(),
             Notificacion.Tipo.STOCK_BAJO,
-            f"Stock bajo: {tipo_equipo.nombre} ({disponible} de {umbral})",
+            f"Stock bajo: {tipo_equipo.nombre} ({total_despues} de {umbral})",
             clave=f"stock_bajo:{tipo_equipo.pk}:{fecha}",
             excluir=usuario,
         )
