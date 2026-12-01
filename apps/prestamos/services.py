@@ -1,3 +1,5 @@
+from itertools import chain
+
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F
@@ -10,6 +12,8 @@ from apps.inventario.kardex import (
     registrar_movimiento,
 )
 from apps.inventario.models import MovimientoStock, Unidad
+from apps.notificaciones.models import Notificacion
+from apps.notificaciones.services import notificar_prestamo, usuarios_staff
 
 from .models import DetallePrestamo, Prestamo
 
@@ -25,6 +29,13 @@ def aprobar_prestamo(prestamo: Prestamo, usuario=None) -> Prestamo:
     prestamo.estado = Prestamo.Estado.APROBADA
     prestamo.aprobado_por = usuario
     prestamo.save(update_fields=["estado", "aprobado_por"])
+    notificar_prestamo(
+        prestamo,
+        [prestamo.solicitante, prestamo.docente_responsable],
+        Notificacion.Tipo.PRESTAMO_APROBADO,
+        "Tu solicitud {numero} fue aprobada",
+        excluir=usuario,
+    )
     return prestamo
 
 
@@ -38,6 +49,14 @@ def rechazar_prestamo(prestamo: Prestamo, usuario=None, motivo="") -> Prestamo:
     prestamo.aprobado_por = usuario
     prestamo.motivo_rechazo = motivo or ""
     prestamo.save(update_fields=["estado", "aprobado_por", "motivo_rechazo"])
+    notificar_prestamo(
+        prestamo,
+        [prestamo.solicitante, prestamo.docente_responsable],
+        Notificacion.Tipo.PRESTAMO_RECHAZADO,
+        "Tu solicitud {numero} fue rechazada",
+        mensaje=prestamo.motivo_rechazo,
+        excluir=usuario,
+    )
     return prestamo
 
 
@@ -89,6 +108,14 @@ def cancelar_prestamo(prestamo: Prestamo, usuario=None, motivo="") -> Prestamo:
     # Se reutiliza motivo_rechazo para evitar agregar otro campo de motivo terminal.
     prestamo.motivo_rechazo = motivo or ""
     prestamo.save(update_fields=["estado", "motivo_rechazo"])
+    notificar_prestamo(
+        prestamo,
+        [prestamo.solicitante, prestamo.docente_responsable],
+        Notificacion.Tipo.PRESTAMO_CANCELADO,
+        "El préstamo {numero} fue cancelado",
+        mensaje=prestamo.motivo_rechazo,
+        excluir=usuario,
+    )
     return prestamo
 
 
@@ -154,6 +181,13 @@ def preparar_prestamo(prestamo: Prestamo, usuario=None) -> Prestamo:
     prestamo.estado = Prestamo.Estado.PREPARADA
     prestamo.preparado_por = usuario
     prestamo.save(update_fields=["estado", "preparado_por"])
+    notificar_prestamo(
+        prestamo,
+        [prestamo.solicitante],
+        Notificacion.Tipo.PRESTAMO_LISTO,
+        "Tu préstamo {numero} está listo para retirar en pañol",
+        excluir=usuario,
+    )
     return prestamo
 
 
@@ -265,6 +299,8 @@ def cerrar_prestamo(prestamo: Prestamo, usuario=None) -> Prestamo:
 
     detalles = _detalles_bloqueados(prestamo)
     unidades, tipos = _inventario_bloqueado(detalles)
+    hay_faltantes = False
+    hay_danos = False
     for detalle in detalles:
         tipo = tipos[detalle.tipo_equipo_id]
         detalle.tipo_equipo = tipo
@@ -276,6 +312,11 @@ def cerrar_prestamo(prestamo: Prestamo, usuario=None) -> Prestamo:
                 "Cada detalle debe quedar completamente devuelto "
                 "o marcado como no devuelto."
             )
+        hay_faltantes |= detalle.cantidad_no_devuelta > 0
+        hay_danos |= detalle.cantidad_devuelta > 0 and detalle.condicion_devolucion in {
+            Unidad.Estado.MALO,
+            Unidad.Estado.REPARABLE,
+        }
         if detalle.tipo_equipo.tipo_seguimiento == TipoEquipo.TipoSeguimiento.SERIE:
             disponible_antes = disponibilidad_unidad(unidad, tipo)
             if detalle.cantidad_no_devuelta:
@@ -338,6 +379,18 @@ def cerrar_prestamo(prestamo: Prestamo, usuario=None) -> Prestamo:
     prestamo.cerrado_por = usuario
     prestamo.fecha_recepcion = timezone.now()
     prestamo.save(update_fields=["estado", "cerrado_por", "fecha_recepcion"])
+    destinatarios = [prestamo.solicitante]
+    titulo = "Préstamo {numero} cerrado"
+    if hay_faltantes or hay_danos:
+        destinatarios = chain(destinatarios, usuarios_staff())
+        titulo += " con faltantes" if hay_faltantes else " con daños"
+    notificar_prestamo(
+        prestamo,
+        destinatarios,
+        Notificacion.Tipo.PRESTAMO_CERRADO,
+        titulo,
+        excluir=usuario,
+    )
     return prestamo
 
 

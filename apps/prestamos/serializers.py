@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import serializers
 
 from apps.catalogo.models import Asignatura, TipoEquipo
@@ -5,6 +6,8 @@ from apps.catalogo.serializers import AsignaturaSerializer, TipoEquipoSerializer
 from apps.cuentas.models import Usuario
 from apps.inventario.models import Unidad
 from apps.inventario.serializers import UnidadSerializer
+from apps.notificaciones.models import Notificacion
+from apps.notificaciones.services import notificar, usuarios_staff
 
 from .models import DetallePrestamo, Prestamo
 
@@ -167,6 +170,7 @@ class PrestamoSerializer(serializers.ModelSerializer):
 
         return attrs
 
+    @transaction.atomic
     def create(self, validated_data):
         detalles_data = validated_data.pop("detalles", [])
         prestamo = Prestamo.objects.create(
@@ -175,6 +179,15 @@ class PrestamoSerializer(serializers.ModelSerializer):
         )
         for detalle_data in detalles_data:
             DetallePrestamo.objects.create(prestamo=prestamo, **detalle_data)
+        solicitante = prestamo.solicitante
+        nombre = solicitante.get_full_name() or solicitante.username
+        notificar(
+            usuarios_staff(),
+            Notificacion.Tipo.SOLICITUD_NUEVA,
+            f"Nueva solicitud #{prestamo.pk:06d} de {nombre}",
+            url=f"/prestamos?prestamo={prestamo.pk}",
+            excluir=solicitante,
+        )
         return prestamo
 
     def update(self, instance, validated_data):

@@ -4,8 +4,11 @@ from django.db.models import F, Max
 from django.utils import timezone
 
 from apps.catalogo.models import TipoEquipo
+from apps.cuentas.models import Usuario
 from apps.inventario.kardex import bloquear_tipos, registrar_movimiento
 from apps.inventario.models import MovimientoStock, Unidad
+from apps.notificaciones.models import Notificacion
+from apps.notificaciones.services import notificar, usuarios_staff
 
 from .models import ItemOrdenCompra, OrdenCompra
 
@@ -68,6 +71,11 @@ def enviar_revision(orden_compra: OrdenCompra, usuario=None) -> OrdenCompra:
         update_fields=["estado", "revisado_por",
                        "fecha_revision", "updated_at"]
     )
+    notificar(
+        usuarios_staff().filter(rol=Usuario.Rol.DIRECTOR),
+        Notificacion.Tipo.OC_EN_REVISION,
+        f"{orden_compra.numero} enviada a revisión", excluir=usuario,
+    )
     return orden_compra
 
 
@@ -108,6 +116,10 @@ def aceptar_orden_compra(orden_compra: OrdenCompra, usuario=None) -> OrdenCompra
         update_fields=["estado", "revisado_por",
                        "fecha_revision", "updated_at"]
     )
+    notificar(
+        [orden_compra.creado_por], Notificacion.Tipo.OC_RESUELTA,
+        f"{orden_compra.numero} aceptada", excluir=usuario,
+    )
     return orden_compra
 
 
@@ -132,6 +144,10 @@ def rechazar_orden_compra(
         update_fields.append("observaciones")
 
     orden_compra.save(update_fields=update_fields)
+    notificar(
+        [orden_compra.creado_por], Notificacion.Tipo.OC_RESUELTA,
+        f"{orden_compra.numero} rechazada", mensaje=observaciones, excluir=usuario,
+    )
     return orden_compra
 
 

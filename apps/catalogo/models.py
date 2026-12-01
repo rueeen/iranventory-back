@@ -52,6 +52,25 @@ class Ubicacion(models.Model):
         return f"{self.nombre} ({self.sede})"
 
 
+class TipoEquipoQuerySet(models.QuerySet):
+    def con_brecha(self, value=True):
+        queryset = self.annotate(
+            unidades_activas=models.Count(
+                "unidades",
+                filter=~models.Q(unidades__situacion="BAJA"),
+                distinct=True,
+            ),
+        )
+        granel = models.Q(tipo_seguimiento=TipoEquipo.TipoSeguimiento.GRANEL)
+        con_brecha = (
+            granel & models.Q(cantidad_necesaria__gt=models.F("stock_granel"))
+        ) | (~granel & models.Q(cantidad_necesaria__gt=models.F("unidades_activas")))
+
+        if value:
+            return queryset.filter(con_brecha).distinct()
+        return queryset.exclude(con_brecha).distinct()
+
+
 class TipoEquipo(models.Model):
     class TipoSeguimiento(models.TextChoices):
         SERIE = "SERIE", "Por serie"
@@ -88,6 +107,7 @@ class TipoEquipo(models.Model):
     cantidad_necesaria = models.PositiveIntegerField(default=0)
     stock_granel = models.PositiveIntegerField(default=0)
     observaciones = models.TextField(blank=True)
+    objects = TipoEquipoQuerySet.as_manager()
     history = HistoricalRecords(
         verbose_name="historical tipo de equipo",
         verbose_name_plural="historical tipos de equipo",
